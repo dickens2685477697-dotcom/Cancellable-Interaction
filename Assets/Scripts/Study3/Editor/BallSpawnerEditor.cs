@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -5,6 +7,18 @@ using UnityEngine;
 [CanEditMultipleObjects]
 public sealed class BallSpawnerEditor : Editor
 {
+    // The existing menu follows declaration order, which differs from the stored enum values.
+    private static readonly FieldInfo[] DisModeFields = typeof(BallSpawner.Mode)
+        .GetFields(BindingFlags.Public | BindingFlags.Static)
+        .OrderBy(field => field.MetadataToken)
+        .ToArray();
+
+    private static readonly int[] DisModeValues = DisModeFields
+        .Select(field => (int)field.GetRawConstantValue())
+        .ToArray();
+
+    private static GUIContent[] disModeOptions;
+
     private static readonly string[] PrimaryFieldNames =
     {
         "modeSelected",
@@ -82,11 +96,25 @@ public sealed class BallSpawnerEditor : Editor
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+        SerializedProperty disRules = serializedObject.FindProperty("useDisSelectionRules");
+        bool isDisSpawner = !disRules.hasMultipleDifferentValues && disRules.boolValue;
 
         foreach (string fieldName in PrimaryFieldNames)
         {
+            if (isDisSpawner && (fieldName == "enableMineBallRevealDelay" || fieldName == "mineBallRevealDelayTime"))
+                continue;
             SerializedProperty primaryProperty = serializedObject.FindProperty(fieldName);
-            Study3DirectionInspectorGUI.DrawProperty(primaryProperty, GetSelectedMode());
+            if (isDisSpawner && fieldName == "modeSelected")
+                EditorGUI.IntPopup(EditorGUILayout.GetControlRect(), primaryProperty, GetDisModeOptions(), DisModeValues);
+            else
+                Study3DirectionInspectorGUI.DrawProperty(primaryProperty, GetSelectedMode());
+        }
+
+        if (isDisSpawner)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("disSelection"),
+                new GUIContent("DIS Technique Parameters"), true);
         }
 
         EditorGUILayout.Space();
@@ -117,7 +145,7 @@ public sealed class BallSpawnerEditor : Editor
         while (property.NextVisible(enterChildren))
         {
             enterChildren = false;
-            if (System.Array.IndexOf(PrimaryFieldNames, property.name) >= 0
+            if (property.name == "disSelection" || System.Array.IndexOf(PrimaryFieldNames, property.name) >= 0
                 || System.Array.IndexOf(excludedFields, property.name) >= 0)
             {
                 continue;
@@ -126,6 +154,17 @@ public sealed class BallSpawnerEditor : Editor
             Study3DirectionInspectorGUI.DrawProperty(property, GetSelectedMode());
         }
         serializedObject.ApplyModifiedProperties();
+    }
+
+    private static GUIContent[] GetDisModeOptions()
+    {
+        // Unity's name formatter can only run after the Inspector has been created.
+        return disModeOptions ??= DisModeFields
+            .Select(field => new GUIContent(
+                BallSpawner.GetDisModeDisplayName((BallSpawner.Mode)(int)field.GetRawConstantValue())
+                ?? field.GetCustomAttribute<InspectorNameAttribute>()?.displayName
+                ?? ObjectNames.NicifyVariableName(field.Name)))
+            .ToArray();
     }
 
     private BallSpawner.Mode? GetSelectedMode()

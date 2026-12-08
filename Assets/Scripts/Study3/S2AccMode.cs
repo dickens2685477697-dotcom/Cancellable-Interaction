@@ -242,6 +242,7 @@ public partial class S2AccMode : MonoBehaviour
 
     private void OnLegacyMotionInterrupted()
     {
+        if (disRules != null) return;
         pendingStateTimer.Reset();
         if (UsesPendingMineBallCue && Player != null)
         {
@@ -262,6 +263,7 @@ public partial class S2AccMode : MonoBehaviour
     private void OnMotionSampleEvaluated(Study3JointSample sample)
     {
         if (!isActiveAndEnabled || ballSpawner == null) return;
+        if (UpdateDisSelection(sample)) return;
         if (modeSelected == 14 && handInBall && reactReleaseSpeedAcceMet && !reactReleaseTriggered && !reactReleaseReentryRequired)
         {
             CheckReactReleaseCancel();
@@ -301,6 +303,7 @@ public partial class S2AccMode : MonoBehaviour
     void Update()
     {
         AttributionTick();
+        if (UpdateDisSelectionLifetime()) return;
         LogSpeedStudy("tracking_lost");
         if (modeSelected == (int)BallSpawner.Mode.dynamicStop)
         {
@@ -471,7 +474,9 @@ public partial class S2AccMode : MonoBehaviour
         pinchob = GetComponent<Pinch>();
         ApplyPinchSettings();
         EnsureReleaseGesture();
-        InitializeAttributionObservation();
+        bool usesDisTechniques = InitializeDisSelection();
+        InitializeAttributionObservation(!usesDisTechniques);
+        if (usesDisTechniques) return;
         InitializePendingStateObservation();
         switch (modeSelected)
         {
@@ -629,7 +634,7 @@ public partial class S2AccMode : MonoBehaviour
     {
         logWriter3.pendingStateTimeSeconds = pendingStateTimer.ElapsedSeconds;
         logWriter3.cancelCueToSuccessSeconds = null;
-        if (UsesPendingMineBallCue && isMineBall && logWriter3.successfully_Canceled)
+        if ((UsesPendingMineBallCue || disMineBallCueActive) && isMineBall && logWriter3.successfully_Canceled)
         {
             double? cueFrame = Player != null ? Player.YellowCueFrameRealtime : null;
             double elapsed = Time.realtimeSinceStartupAsDouble - (cueFrame ?? double.NaN);
@@ -6500,7 +6505,7 @@ public partial class S2AccMode : MonoBehaviour
         return modeSelected == (int)BallSpawner.Mode.direction010Test;
     }
 
-    private void ConfigureContact010Frame()
+    private void ConfigureContact010Frame(float halfExtentRatio = 1.1f)
     {
         Collider collider = GetComponent<Collider>();
         if (collider == null)
@@ -6529,7 +6534,7 @@ public partial class S2AccMode : MonoBehaviour
         tangent.Normalize();
         rainbowFrameTangent = tangent;
         rainbowFrameBitangent = Vector3.Cross(rainbowArcNormal, tangent).normalized;
-        rainbowFrameHalfExtent = rainbowArcRadius * 1.1f;
+        rainbowFrameHalfExtent = rainbowArcRadius * halfExtentRatio;
         rainbowArcInitialized = true;
 
         if (ballSpawner != null && ballSpawner.showContact010TriggerRegion)
@@ -6955,6 +6960,7 @@ public partial class S2AccMode : MonoBehaviour
 
     private void OnDisable()
     {
+        DisableDisSelection();
         pendingStateTimer.Reset();
         Study3HandPoseSource.JointSampleEvaluated -= OnMotionSampleEvaluated;
         if (Acce != null) Acce.MotionInterrupted -= OnLegacyMotionInterrupted;

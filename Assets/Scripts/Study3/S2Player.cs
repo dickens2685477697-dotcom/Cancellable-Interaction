@@ -30,6 +30,18 @@ public class S2Player : MonoBehaviour
     private bool mineBallRevealDelayElapsed = false;
     private bool pendingMineBallCueRequested;
     private Material pendingMineBallRevealMaterial;
+    private bool usesDisMineBallCue;
+    private bool disMineBallCueRevealed;
+    private bool usesDisContactFeedback;
+    private Material disContactNeutralMaterial;
+    private Coroutine disCueFrameCoroutine;
+    internal double? DisCueRequestRealtime { get; private set; }
+    internal int? DisCueRequestFrame { get; private set; }
+    internal double? DisCueAppliedRealtime { get; private set; }
+    internal int? DisCueAppliedFrame { get; private set; }
+    internal double? DisCueFirstVisibleRealtime { get; private set; }
+    internal int? DisCueFirstVisibleFrame { get; private set; }
+    internal event System.Action DisCueFirstVisible;
     private void Start()
     {
         acce = gameObject.GetComponentInParent<AcceStimulate>();
@@ -50,12 +62,14 @@ public class S2Player : MonoBehaviour
     }
     public void ChangeOpacity()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         //更改外形为粉色
         gameObject.GetComponent<MeshRenderer>().material = pinkBall;
     }
     public void ChangeOpacityBack()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         //更改外形为红色
         gameObject.GetComponent<MeshRenderer>().material = redBall;
@@ -85,6 +99,7 @@ public class S2Player : MonoBehaviour
 
     public void TurnYellow()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         gameObject.GetComponent<MeshRenderer>().material = materials[colorIndex];
         Acced = true;
@@ -92,12 +107,14 @@ public class S2Player : MonoBehaviour
     }
     public void TurnYellowBack()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         gameObject.GetComponent<MeshRenderer>().material = blueBall;
         //print("变蓝1");
     }
     public void TurnShallow()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         gameObject.GetComponent<MeshRenderer>().material = shallowBlueBall;
         Acced = false;
@@ -105,6 +122,7 @@ public class S2Player : MonoBehaviour
     }
     public void TurnShallowBack()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         if (!Acced)
         {
@@ -116,20 +134,78 @@ public class S2Player : MonoBehaviour
     }
     public void showCircle()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         //circle.SetActive(true);
         gameObject.GetComponent<MeshRenderer>().material = reactedBall;
     }
     public void hideCircle()
     {
+        if (usesDisMineBallCue) return;
         CancelMineBallRevealDelay();
         //circle.SetActive(false);
         gameObject.GetComponent<MeshRenderer>().material = redBall;
     }
 
+    internal void InitializeDisMineBallCue(Material neutralMaterial)
+    {
+        CancelMineBallRevealDelay();
+        ClearYellowCueTiming();
+        usesDisMineBallCue = true;
+        disMineBallCueRevealed = false;
+        ClearDisCueTiming();
+        GetComponent<MeshRenderer>().sharedMaterial = neutralMaterial != null ? neutralMaterial : redBall;
+    }
+
+    internal void InitializeDisContactFeedback(Material neutralMaterial)
+    {
+        CancelMineBallRevealDelay();
+        var renderer = GetComponent<MeshRenderer>();
+        disContactNeutralMaterial = neutralMaterial != null ? neutralMaterial : renderer.sharedMaterial;
+        usesDisContactFeedback = true;
+        renderer.sharedMaterial = disContactNeutralMaterial;
+    }
+
+    internal void RevealDisContactFeedback()
+    {
+        if (usesDisContactFeedback && pinkBall != null)
+            GetComponent<MeshRenderer>().sharedMaterial = pinkBall;
+    }
+
+    internal void ResetDisContactFeedback()
+    {
+        if (usesDisContactFeedback)
+            GetComponent<MeshRenderer>().sharedMaterial = disContactNeutralMaterial;
+    }
+
+    internal void RevealDisMineBallCue(bool isMineBall)
+    {
+        if (!usesDisMineBallCue || disMineBallCueRevealed) return;
+
+        if (!DisCueRequestRealtime.HasValue)
+        {
+            DisCueRequestRealtime = Time.realtimeSinceStartupAsDouble;
+            DisCueRequestFrame = Time.frameCount;
+        }
+
+        Material material = isMineBall ? shallowYellowBall : shallowGreenBall;
+        if (material == null)
+        {
+            material = isMineBall ? yellowBall : greenBall;
+        }
+        if (material == null) return;
+
+        disMineBallCueRevealed = true;
+        var renderer = GetComponent<MeshRenderer>();
+        renderer.sharedMaterial = material;
+        DisCueAppliedRealtime = Time.realtimeSinceStartupAsDouble;
+        DisCueAppliedFrame = Time.frameCount;
+        disCueFrameCoroutine = StartCoroutine(RecordCueFrame(renderer, material, true, isMineBall));
+    }
+
     internal void RevealPendingMineBallCue(bool isMineBall)
     {
-        if (pendingMineBallCueRequested)
+        if (usesDisMineBallCue || pendingMineBallCueRequested)
         {
             return;
         }
@@ -141,7 +217,7 @@ public class S2Player : MonoBehaviour
 
     private void RevealMineBallMaterial(Material material)
     {
-        if (accMode != null && accMode.UsesPendingMineBallCue)
+        if (usesDisMineBallCue || (accMode != null && accMode.UsesPendingMineBallCue))
         {
             return;
         }
@@ -211,11 +287,11 @@ public class S2Player : MonoBehaviour
             && material == shallowYellowBall && material != null
             && !YellowCueFrameRealtime.HasValue && yellowCueFrameCoroutine == null)
         {
-            yellowCueFrameCoroutine = StartCoroutine(RecordYellowCueFrame(renderer, material));
+            yellowCueFrameCoroutine = StartCoroutine(RecordCueFrame(renderer, material, false, true));
         }
     }
 
-    private IEnumerator RecordYellowCueFrame(MeshRenderer renderer, Material cueMaterial)
+    private IEnumerator RecordCueFrame(MeshRenderer renderer, Material cueMaterial, bool disCue, bool yellowCue)
     {
         var endOfFrame = new WaitForEndOfFrame();
         while (true)
@@ -228,12 +304,42 @@ public class S2Player : MonoBehaviour
 
             if (renderer.isVisible)
             {
-                YellowCueFrameRealtime = Time.realtimeSinceStartupAsDouble;
+                double realtime = Time.realtimeSinceStartupAsDouble;
+                if (yellowCue) YellowCueFrameRealtime = realtime;
+                if (disCue)
+                {
+                    DisCueFirstVisibleRealtime = realtime;
+                    DisCueFirstVisibleFrame = Time.frameCount;
+                    DisCueFirstVisible?.Invoke();
+                }
                 break;
             }
         }
 
-        yellowCueFrameCoroutine = null;
+        if (disCue)
+        {
+            disCueFrameCoroutine = null;
+        }
+        else
+        {
+            yellowCueFrameCoroutine = null;
+        }
+    }
+
+    private void ClearDisCueTiming()
+    {
+        if (disCueFrameCoroutine != null)
+        {
+            StopCoroutine(disCueFrameCoroutine);
+            disCueFrameCoroutine = null;
+        }
+
+        DisCueRequestRealtime = null;
+        DisCueRequestFrame = null;
+        DisCueAppliedRealtime = null;
+        DisCueAppliedFrame = null;
+        DisCueFirstVisibleRealtime = null;
+        DisCueFirstVisibleFrame = null;
     }
 
     internal void ClearYellowCueTiming() => YellowCueFrameRealtime = null;
@@ -261,5 +367,10 @@ public class S2Player : MonoBehaviour
     {
         CancelMineBallRevealDelay();
         ClearYellowCueTiming();
+        usesDisMineBallCue = false;
+        disMineBallCueRevealed = false;
+        usesDisContactFeedback = false;
+        disContactNeutralMaterial = null;
+        ClearDisCueTiming();
     }
 }

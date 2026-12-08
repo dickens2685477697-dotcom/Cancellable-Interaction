@@ -4,13 +4,14 @@ using UnityEngine;
 public partial class S2AccMode
 {
     private Study3AttributionBridge attributionBridge;
-    private void InitializeAttributionObservation()
+    private void InitializeAttributionObservation(bool observeLegacyContact = true)
     {
         if (logWriter3 == null || logWriter3.IsStateOnly || ballSpawner == null || ballSpawner.executionMode != BallSpawner.ExecutionMode.Study3Experiment) return;
         attributionBridge?.Disable("source_reconfigured");
         attributionBridge = new Study3AttributionBridge(this, logWriter3, CaptureAttributionSample);
         logWriter3.RegisterAttributionBridge(GetInstanceID(), attributionBridge);
-        attributionBridge.Attach(Acce, Acce2, reactTap, pinchob, releaseGesture, modeSelected);
+        if (observeLegacyContact)
+            attributionBridge.Attach(Acce, Acce2, reactTap, pinchob, releaseGesture, modeSelected);
     }
     private Study3AttributionSample CaptureAttributionSample()
     {

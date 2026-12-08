@@ -135,6 +135,17 @@ using System;
      #endregion
 
 
+     public static string GetDisModeDisplayName(Mode mode)
+     {
+         switch (mode)
+         {
+             case Mode.pinchReleaseTrigger: return "1.Pinch";
+             case Mode.pinchThumbSwipe: return "4. Pinch Release";
+             case Mode.speed: return "8. Speed Up";
+             default: return null;
+         }
+     }
+
      #region Serialized Fields & Public Variables
 
      [Header("Attribution log metadata (optional)")]
@@ -159,6 +170,26 @@ using System;
 
      [Header("实验模式与轮次")]
      public Mode modeSelected;
+     [SerializeField, HideInInspector] private bool useDisSelectionRules;
+     [SerializeField] private DISSelectionParameters disSelection = new DISSelectionParameters();
+
+     internal bool UsesDisSelectionRules => useDisSelectionRules;
+     internal DISSelectionParameters DisSelection => disSelection;
+     private int disTrialSequence;
+     private DISSelectionRecorder disRecorder;
+
+     internal DISSelectionRecorder GetDisRecorder()
+     {
+         if (disRecorder == null)
+         {
+             string session = LogSessionTimestamp;
+             string directory = System.IO.Path.Combine(Application.persistentDataPath, "Logs", session);
+             disRecorder = new DISSelectionRecorder(directory, session);
+         }
+         return disRecorder;
+     }
+
+     private void OnDestroy() => disRecorder?.Dispose();
      [Tooltip("目标球序列模式：Legacy为首球不计数后点击15个目标；Fitts16为首球不计数后继续到菲茨环下一个位置，共点击16个目标。")]
      public TargetSelectionMode targetSelectionMode = TargetSelectionMode.Legacy15Targets;
      public bool able_to_process = true;
@@ -767,8 +798,13 @@ using System;
              {
                  // 生成目标球 (红色)
                  newBall = Instantiate(TargetPrefab, position, Quaternion.identity);
-                 newBall.GetComponent<S2AccMode>().ballIndex = i;
+                 S2AccMode targetMode = newBall.GetComponent<S2AccMode>();
+                 targetMode.ballIndex = i;
                  newBall.GetComponent<MeshRenderer>().material = redBall;
+                 if (UsesDisSelectionRules)
+                 {
+                     targetMode.ConfigureDisTarget(this, expStarted ? ++disTrialSequence : 0, GetSeedForCurrentTarget());
+                 }
                  // ----- [修改] 检查是否为雷球并设置状态 -----
                  if (expStarted && mineIndices.Contains(i))
                  {
@@ -1122,6 +1158,14 @@ using System;
 
          if (expRound == 8)
          {
+             string disModeName = UsesDisSelectionRules ? GetDisModeDisplayName(modeSelected) : null;
+             if (disModeName != null)
+             {
+                 Got.GetComponentInChildren<TMP_Text>().text =
+                     $"In this task, selection technique is \"{disModeName}\".\r\nPlease complete the task quickly and accurately.\r\n";
+                 return;
+             }
+
              switch (modeSelected)
              {
                  case Mode.Tap:
